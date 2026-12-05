@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#120a24">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="スマホのブラウザで遊べる、生き物を集めるオリジナルのピンボール。">
+  <title>星灯りピンボール</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="hud">
+      <div class="hud-l"><div id="balls" aria-label="のこりボール"></div><div id="rank"></div></div>
+      <div class="hud-c"><div id="score">0</div><div id="sub"></div></div>
+      <div class="hud-r">
+        <button id="btnView" class="icon" aria-label="表示の切り替え">全体</button>
+        <button id="btnPause" class="icon" aria-label="一時停止">Ⅱ</button>
+      </div>
+    </header>
+    <main id="playfield">
+      <canvas id="cv" aria-label="ピンボールの台"></canvas>
+      <div id="msg" aria-live="polite"></div>
+      <div id="touch" aria-hidden="true">
+        <div class="hint l">ひだり</div><div class="hint r">みぎ</div>
+      </div>
+      <button id="btnMain" aria-label="中央ボタン"><span>はっしゃ</span><i id="power"></i></button>
+    </main>
+
+    <section id="title" class="ov show">
+      <div class="panel title-panel">
+        <canvas id="logoArt" width="240" height="56" aria-hidden="true"></canvas>
+        <h1>星灯り<span>ピンボール</span></h1>
+        <p class="lead">台をえらんで スタート!</p>
+        <div id="tables"></div>
+        <div class="row">
+          <button data-open="dex">ずかん</button>
+          <button data-open="help">あそびかた</button>
+          <button data-open="settings">せってい</button>
+        </div>
+        <p class="note">音が出ます。スマホはマナーモードを解除してね。</p>
+      </div>
+    </section>
+
+    <section id="pause" class="ov">
+      <div class="panel">
+        <h2>いちじ停止</h2>
+        <button id="btnResume" class="big">つづける</button>
+        <div class="toggles" data-toggles></div>
+        <div class="row"><button id="btnRestart">やりなおす</button><button id="btnQuit">タイトルへ</button></div>
+      </div>
+    </section>
+
+    <section id="tally" class="ov clear">
+      <div class="panel tally-panel"><h2 id="tallyTitle">ボーナス</h2><table id="tallyRows"></table><p class="note">中央ボタンで スキップ</p></div>
+    </section>
+
+    <section id="over" class="ov">
+      <div class="panel">
+        <h2>ゲームオーバー</h2>
+        <div id="overScore" class="big-score">0</div>
+        <div id="overNew"></div>
+        <ol id="overHi" class="hi"></ol>
+        <div class="row"><button id="btnAgain" class="big">もういちど</button></div>
+        <div class="row"><button data-open="dex">ずかん</button><button id="btnTitle">タイトルへ</button></div>
+      </div>
+    </section>
+
+    <section id="dex" class="ov">
+      <div class="panel wide">
+        <h2>ずかん <small id="dexCount"></small></h2>
+        <div id="dexGrid"></div>
+        <div id="dexInfo" class="dex-info">生き物をタップすると くわしく見られるよ</div>
+        <button class="close">とじる</button>
+      </div>
+    </section>
+
+    <section id="help" class="ov">
+      <div class="panel wide help">
+        <h2>あそびかた</h2>
+        <h3>そうさ</h3>
+        <ul>
+          <li>画面の<b>左半分</b>で左フリッパー、<b>右半分</b>で右フリッパー。</li>
+          <li>下の<b>丸ボタン</b>を長押しして はなすと発射。プレイ中は台をゆらす（やりすぎると TILT）。</li>
+          <li>右上の「全体／拡大」で 台の見え方を切り替え。</li>
+          <li>キーボード：<kbd>←</kbd><kbd>Z</kbd> 左、<kbd>→</kbd><kbd>/</kbd> 右、<kbd>Space</kbd> 発射、<kbd>↑</kbd> ゆらす、<kbd>P</kbd> 一時停止。</li>
+        </ul>
+        <h3>ホカク</h3>
+        <ul>
+          <li>右ループを通すと「ホカク」の矢印がふえる。2つ以上で <b>右上の穴（キャッチャー）</b> に入れるとホカクモード。</li>
+          <li>バンパーに当ててパネルを6枚めくると 生き物が出てくる。3回当てたら ホカク！ 矢印3つだと めずらしい子が出やすい。</li>
+        </ul>
+        <h3>シンカ</h3>
+        <ul>
+          <li>左ループを3回通すと <b>左上の穴</b> がひらく。仲間をえらび、光る場所に当てて 星のかけらを3つ集めたら <b>まんなかの穴</b> へ。</li>
+        </ul>
+        <h3>エリアいどう</h3>
+        <ul>
+          <li>左右どちらかのモグラに3回当てると 矢印が出る。そのループ（右はキャッチャーでもOK）を通して まんなかの穴へ。エリアごとに出る生き物がちがうよ。</li>
+        </ul>
+        <h3>そのほか</h3>
+        <ul>
+          <li><b>スロット</b>：星のターゲットに2回当てる／ホカク・シンカ成功で まんなかの穴が光る。</li>
+          <li><b>ボーナスステージ</b>：ホカクやシンカを3回すると スロットから行ける。</li>
+          <li><b>ランク</b>：上の3つのレーンを全部光らせると ボールがランクアップして とくてんアップ。フリッパーで光を左右に動かせる。</li>
+          <li><b>キックバック</b>：右のスピナーを回してためると、アウトレーンに落ちたボールを打ち返す。</li>
+          <li><b>ボーナス倍率</b>：左右の小さな柱に 交互に当てる。</li>
+        </ul>
+        <p class="note">このゲームはファンメイドのオリジナル作品です。登場する生き物・音楽・絵はすべてこのゲームのために作ったものです。</p>
+        <button class="close">とじる</button>
+      </div>
+    </section>
+
+    <section id="settings" class="ov">
+      <div class="panel">
+        <h2>せってい</h2>
+        <div class="toggles" data-toggles></div>
+        <label class="sel">表示
+          <select id="viewSel"><option value="auto">自動</option><option value="full">台全体</option><option value="zoom">拡大（スクロール）</option></select>
+        </label>
+        <button id="btnReset" class="danger">記録をけす</button>
+        <button class="close">とじる</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/physics.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
