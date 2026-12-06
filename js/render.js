@@ -229,7 +229,7 @@
         for (let i = 0; i < 3; i++) { circle(c, p.x + d * (8 + i * 7), 448, 2.2); c.fillStyle = i < n ? P.lamp : 'rgba(0,0,0,.4)'; c.fill(); }
       }
       // 穴
-      const catchReady = (!m && g.getArrows >= 2) || g.mapArrow === 'R';
+      const catchReady = !m || g.mapArrow === 'R';
       this.hole(c, T.catcher.x, T.catcher.y, 12, catchReady, g.mapArrow === 'R' ? '#7affff' : P.lamp);
       this.hole(c, T.slot.x, T.slot.y, 9, T.slot.on, g.mapReady ? '#7affff' : P.accent);
       this.hole(c, T.evo.x, T.evo.y, 11, T.evo.on, '#c08aff');

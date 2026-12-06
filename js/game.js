@@ -1,6 +1,7 @@
 (function (SP) {
   'use strict';
   const SUB = 1 / 480;
+  const BUMPS_PER_ARROW = 5, CATCH_SAVE = 15, APPEAR_SAVE = 20;
   const TARGETS = ['loopL', 'loopR', 'catcher', 'star', 'moleL', 'moleR', 'bumper'];
   const TNAME = { loopL: '左ループ', loopR: '右ループ', catcher: 'キャッチャー', star: 'ほしターゲット', moleL: '左モグラ', moleR: '右モグラ', bumper: 'バンパー' };
   SP.TNAME = TNAME;
@@ -43,7 +44,7 @@
 
     newBall() {
       Object.assign(this, { rank: 0, rankT: 60, lanes: [0, 0, 0], bonusMul: 1, lastBm: null, superKick: false, tilt: 0, tilted: false,
-        getArrows: 1, evoArrows: 0, mapArrow: null, mapReady: false, slotLit: false, starHits: 0, save: 0, saveStarted: false,
+        getArrows: 1, bumpN: 0, evoArrows: 0, mapArrow: null, mapReady: false, slotLit: false, starHits: 0, save: 0, saveStarted: false,
         moles: { L: { n: 0, t: -99 }, R: { n: 0, t: -99 } }, st: { bumpers: 0, loops: 0, spins: 0, catches: 0, evos: 0, moves: 0 }, stuckT: 0 });
       this.mode = null; this.main.creature.on = false; this.charge = 1;
       for (const f of this.main.w.flippers) f.dead = false;
@@ -154,8 +155,12 @@
         case 'bumper':
           this.st.bumpers++; this.add(500, x, y - 18); this.emit('bumper', { i: obj.data }); this.addCharge(0.02);
           if (this.mode && this.mode.kind === 'catch' && this.mode.phase === 'reveal') this.revealPanel();
+          else if (!this.mode && ++this.bumpN >= BUMPS_PER_ARROW) { this.bumpN = 0; this.addArrow(); }
           this.evoHit('bumper'); break;
-        case 'slingL': case 'slingR': this.add(100); this.emit('sling'); break;
+        case 'slingL': case 'slingR':
+          this.add(100); this.emit('sling');
+          if (this.mode && this.mode.kind === 'catch' && this.mode.phase === 'reveal') this.revealPanel();
+          break;
         case 'star':
           this.add(3000, x, y - 14); this.emit('star');
           if (!this.slotLit && ++this.starHits >= 2) { this.slotLit = true; this.starHits = 0; this.msg('スロットが ひらいた!'); this.emit('slotOpen'); }
@@ -203,7 +208,7 @@
         case 'loopR':
           this.st.loops++; this.add(5000, 277, 250); this.emit('loop', { side: 'R' });
           if (this.mapArrow === 'R') this.mapGo();
-          if (!this.mode && this.getArrows < 3) { this.getArrows++; this.msg('ホカク矢印 ' + this.getArrows + '/3', 1.5); this.emit('arrow'); }
+          this.addArrow();
           this.evoHit('loopR'); break;
         case 'spinner': {
           const n = Math.max(1, Math.min(18, Math.round(Math.abs(b.vy) / 70)));
@@ -241,8 +246,7 @@
         let t = 1.2;
         const toMap = this.mapArrow === 'R';
         if (toMap) this.mapGo();
-        if (!this.mode && this.getArrows >= 2) { this.startCatch(false); t = 2.2; }
-        else if (!this.mode && !toMap) { this.getArrows++; this.msg('ホカク矢印 ' + this.getArrows + '/3  もう一度 入れろ!', 2); this.emit('arrow'); }
+        if (!this.mode && !toMap) { this.startCatch('hole'); t = 2.2; }
         this.hold = { t, fn: () => this.release('catcher') };
       } else if (id === 'evo') {
         this.evoArrows = 0; this.main.evo.on = false;
@@ -278,18 +282,27 @@
       if (this.rank < 3) { this.rank++; this.rankT = 60; this.msg(SP.RANKS[this.rank].name + ' ×' + this.mul + ' に ランクアップ!'); this.emit('rankUp', { rank: this.rank }); }
       else { this.add(100000, 155, 100, true); this.emit('lane'); }
     }
-    startCatch(fromSlot) {
-      const a = this.areaDef, rare = (this.getArrows >= 3 && this.rng() < 0.45) || (fromSlot && this.rng() < 0.12);
-      const id = this.pick(rare ? a.rare : a.common);
+    // ホカク矢印: 右ループ / バンパー5回で +1。3つそろうと そのまま ホカクモード
+    addArrow() {
+      if (this.mode) return;
+      this.getArrows = Math.min(3, this.getArrows + 1); this.emit('arrow');
+      if (this.getArrows >= 3) this.startCatch('arrows');
+      else this.msg('ホカク矢印 ' + this.getArrows + '/3', 1.5);
+    }
+    // src: 'hole'（キャッチャー）/ 'arrows'（矢印3つ）/ 'slot'。矢印を多くためてキャッチャーに入れるほどレアが出やすい
+    startCatch(src) {
+      const a = this.areaDef, p = src === 'hole' ? [0.05, 0.3, 0.5][this.getArrows - 1] : src === 'slot' ? 0.12 : 0.2;
+      const id = this.pick(this.rng() < p ? a.rare : a.common);
       this.mode = { kind: 'catch', id, phase: 'reveal', panels: 0, hits: 0, t: 120 };
-      this.getArrows = 1; this.board = null;
+      this.getArrows = 1; this.bumpN = 0; this.board = null;
+      this.save = Math.max(this.save, CATCH_SAVE);
       this.msg('ホカクモード!  バンパーで パネルをめくれ', 3.5); this.emit('modeStart', { kind: 'catch' });
     }
     revealPanel() {
       const m = this.mode; m.panels++; this.add(10000); this.emit('panel');
       if (m.panels >= 6) {
         m.phase = 'hit'; this.main.creature.on = true; this.store.seen(m.id);
-        this.save = Math.max(this.save, 20);
+        this.save = Math.max(this.save, APPEAR_SAVE);
         this.msg(SP.byId(m.id).name + ' が あらわれた!  3回 あてろ', 3); this.emit('appear', { id: m.id });
       }
     }
@@ -366,7 +379,7 @@
         case 'pts': this.add(100000, 151, 230, true); break;
         case 'pts2': this.add(300000, 151, 230, true); break;
         case 'rank': this.rankUp(); break;
-        case 'catch': this.release('slot'); return this.startCatch(true);
+        case 'catch': this.release('slot'); return this.startCatch('slot');
         case 'evo': this.evoArrows = 3; this.msg('シンカの穴が ひらいた!'); break;
         case 'kick': this.superKick = true; break;
         case 'save': this.save = 60; break;
