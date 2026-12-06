@@ -221,9 +221,9 @@
       }
       // モグラ
       for (const [p, side] of [[T.moleL, 'L'], [T.moleR, 'R']]) {
-        const d = side === 'L' ? 1 : -1, bob = p.flash > 0 ? -3 : Math.sin(t * 3 + d) * 1.2;
+        const d = side === 'L' ? 1 : -1, bob = !p.on ? -d * 14 : p.flash > 0 ? -3 : Math.sin(t * 3 + d) * 1.2;
         c.save(); c.beginPath(); c.rect(side === 'L' ? 8 : 266, 395, 26, 50); c.clip();
-        SP.drawSprite(c, 26, p.x + d * 9, p.y + bob, 0.9, false, side === 'R');
+        SP.drawSprite(c, 26, p.x + d * 9 + (p.on ? 0 : bob), p.y + (p.on ? bob : 0), 0.9, false, side === 'R');
         c.restore();
         const n = g.moles[side].n;
         for (let i = 0; i < 3; i++) { circle(c, p.x + d * (8 + i * 7), 448, 2.2); c.fillStyle = i < n ? P.lamp : 'rgba(0,0,0,.4)'; c.fill(); }
@@ -252,11 +252,11 @@
       { const h = 6 * Math.cos(g.spinA * 4);
         c.fillStyle = P.ink; c.fillRect(262, 289, 30, 2);
         c.fillStyle = h > 0 ? P.lamp : P.wall2; c.fillRect(266, 290 - Math.abs(h) / 2, 22, Math.max(1.2, Math.abs(h))); }
-      // キックバック
-      for (const [x, side] of [[20, 'L'], [280, 'R']]) {
-        const on = g.superKick || (g.charge >= 1 && g.kickSide === side);
-        circle(c, x, 562, 5); c.fillStyle = on ? (blink || g.superKick ? '#7aff9a' : '#3a8a4a') : 'rgba(0,0,0,.4)'; c.fill();
-        if (!g.superKick && g.charge < 1 && g.kickSide === side) { c.beginPath(); c.arc(x, 562, 7.5, -Math.PI / 2, -Math.PI / 2 + TAU * g.charge); c.strokeStyle = '#7aff9a'; c.lineWidth = 2; c.stroke(); }
+      // キックバック（チャージ中は左右どちらも守る）
+      const kickOn = g.superKick || g.charge >= 1;
+      for (const x of [20, 280]) {
+        circle(c, x, 562, 5); c.fillStyle = kickOn ? (blink || g.superKick ? '#7aff9a' : '#3a8a4a') : 'rgba(0,0,0,.4)'; c.fill();
+        if (!kickOn) { c.beginPath(); c.arc(x, 562, 7.5, -Math.PI / 2, -Math.PI / 2 + TAU * g.charge); c.strokeStyle = '#7aff9a'; c.lineWidth = 2; c.stroke(); }
       }
       // セーブ
       if (g.save > 0 && (g.save > 3 || blink)) { star(c, 150, 604, 10, 4.2); c.fillStyle = P.lamp; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1; c.stroke(); }

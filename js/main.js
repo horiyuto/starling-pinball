@@ -6,7 +6,9 @@
   const fmt = n => Math.floor(n).toLocaleString('ja-JP');
 
   // ---- 保存 ----
-  const defaults = () => ({ seen: [], caught: [], hi: { akatsuki: [], yozora: [] }, settings: { sfx: true, bgm: true, vib: true, view: 'auto' }, table: 'akatsuki' });
+  const defaults = () => ({ seen: [], caught: [], hi: { akatsuki: [], yozora: [] }, settings: { sfx: true, bgm: true, vib: true, view: 'auto', speed: 'normal' }, table: 'akatsuki' });
+  const SPEEDS = { slow: 0.6, normal: 0.75, fast: 1 };
+  const speedOf = () => SPEEDS[data.settings.speed] || SPEEDS.normal;
   let data = defaults();
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -49,7 +51,7 @@
 
   // ---- ゲームの開始・終了 ----
   function newGame(tableId, live) {
-    const game = new SP.Game(tableId, { store: live ? store : { seen() {}, caught() {} } });
+    const game = new SP.Game(tableId, { store: live ? store : { seen() {}, caught() {} }, speed: speedOf() });
     if (live) game.on((e, d) => onEvent(game, e, d));
     return game;
   }
@@ -325,6 +327,7 @@
       }
     }
     $('#viewSel').value = data.settings.view;
+    $('#speedSel').value = data.settings.speed;
   }
   function setView(v) { data.settings.view = v; persist(); ren.setView(v); dirty = true; viewLabel(); $('#viewSel').value = v; }
   function viewLabel() { $('#btnView').textContent = ren.autoMode === 'full' ? '全体' : '拡大'; }
@@ -344,6 +347,7 @@
   $('#btnTitle').addEventListener('click', toTitle);
   $('#btnView').addEventListener('click', () => { audio.sfx('ui'); setView(ren.autoMode === 'full' ? 'zoom' : 'full'); });
   $('#viewSel').addEventListener('change', e => setView(e.target.value));
+  $('#speedSel').addEventListener('change', e => { data.settings.speed = e.target.value; persist(); if (g) g.speed = speedOf(); });
   $('#btnReset').addEventListener('click', () => {
     if (!confirm('ずかんとハイスコアを ぜんぶ けしますか？')) return;
     const s = data.settings; data = defaults(); data.settings = s; persist(); buildToggles(); buildTitle();

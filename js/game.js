@@ -10,13 +10,14 @@
     constructor(tableId, o = {}) {
       this.rng = o.rng || Math.random;
       this.store = o.store || { seen() {}, caught() {} };
+      this.speed = o.speed || 1; this.kickAt = -99;
       this.ls = []; this.fx = [];
       this.tableId = tableId; this.tbl = SP.TABLES[tableId];
       this.main = SP.buildMain(); this.T = this.main; this.where = 'main'; this.wire(this.main);
       this.score = 0; this.ballNo = 1; this.maxBalls = 3; this.extra = 0; this.time = 0;
       this.area = this.r(3); this.visited = new Set([this.area]); this.special = false;
       this.caught = []; this.stageLit = false; this.stageCount = 0; this.stageToggle = this.r(2);
-      this.message = null; this.board = null; this.hold = null; this.mode = null; this.charge = 0; this.kickSide = 'L';
+      this.message = null; this.board = null; this.hold = null; this.mode = null; this.charge = 1;
       this.spinA = 0; this.spinV = 0; this.shake = 0; this.total = { catches: 0, evos: 0, moves: 0 };
       this.newBall();
     }
@@ -44,7 +45,7 @@
       Object.assign(this, { rank: 0, rankT: 60, lanes: [0, 0, 0], bonusMul: 1, lastBm: null, superKick: false, tilt: 0, tilted: false,
         getArrows: 1, evoArrows: 0, mapArrow: null, mapReady: false, slotLit: false, starHits: 0, save: 0, saveStarted: false,
         moles: { L: { n: 0, t: -99 }, R: { n: 0, t: -99 } }, st: { bumpers: 0, loops: 0, spins: 0, catches: 0, evos: 0, moves: 0 }, stuckT: 0 });
-      this.mode = null; this.main.creature.on = false;
+      this.mode = null; this.main.creature.on = false; this.charge = 1;
       for (const f of this.main.w.flippers) f.dead = false;
       this.serve(false);
       this.msg('ボール' + this.ballNo + '  はっしゃ!', 3);
@@ -70,7 +71,6 @@
       if (!this.tilted) this.emit('flip', { side });
       if (this.state === 'evoSelect') { const s = this.sel; s.i = (s.i + (side ? 1 : s.list.length - 1)) % s.list.length; this.emit('select'); return; }
       if (this.where === 'main' && this.state !== 'over' && this.state !== 'tally') {
-        this.kickSide = side ? 'R' : 'L';
         const l = this.lanes; this.lanes = side ? [l[2], l[0], l[1]] : [l[1], l[2], l[0]];
       }
     }
@@ -100,7 +100,8 @@
     update(dt) {
       if (this.state === 'over') return;
       this.time += dt;
-      const n = Math.max(1, Math.round(dt / SUB));
+      // speed<1 はボールの動き（物理）だけをゆっくりにする。タイマー類は実時間のまま
+      const n = Math.max(1, Math.round(dt * this.speed / SUB));
       if (this.state !== 'tally') {
         for (let i = 0; i < n; i++) {
           this.T.w.step(SUB);
@@ -133,9 +134,10 @@
         const before = Math.ceil(m.t); m.t -= dt;
         if (Math.ceil(m.t) !== before && m.t < 10 && m.t > 0) this.emit('tick');
         if (m.t <= 0) this.failMode();
-        if (m.kind === 'catch' && m.phase === 'hit') { const c = this.main.creature; c.x = 151 + Math.sin(this.time * 1.6) * 18; }
       }
       this.main.evo.on = this.evoArrows >= 3 && !this.mode;
+      // キックバック直後はモグラが引っこんで 打ち返したボールを通す
+      this.main.moleL.on = this.main.moleR.on = this.time - this.kickAt > 0.7;
       this.main.slot.on = this.mapReady || this.slotLit || !!(m && m.kind === 'evo' && m.ready);
       // 弱い発射でレーンに戻ったら再発射
       const sp = Math.hypot(b.vx, b.vy);
@@ -150,7 +152,7 @@
       obj.flash = 0.16;
       switch (id) {
         case 'bumper':
-          this.st.bumpers++; this.add(500, x, y - 18); this.emit('bumper', { i: obj.data });
+          this.st.bumpers++; this.add(500, x, y - 18); this.emit('bumper', { i: obj.data }); this.addCharge(0.02);
           if (this.mode && this.mode.kind === 'catch' && this.mode.phase === 'reveal') this.revealPanel();
           this.evoHit('bumper'); break;
         case 'slingL': case 'slingR': this.add(100); this.emit('sling'); break;
@@ -206,13 +208,13 @@
         case 'spinner': {
           const n = Math.max(1, Math.min(18, Math.round(Math.abs(b.vy) / 70)));
           this.st.spins += n; this.add(100 * n); this.spinV = n * 6;
-          if (this.charge < 1) { this.charge = Math.min(1, this.charge + n / 60); if (this.charge >= 1) { this.msg('キックバック じゅんびOK!'); this.emit('charged'); } }
+          this.addCharge(n / 24);
           this.emit('spin', { n }); break;
         }
         case 'outL': case 'outR': {
           if (b.vy <= 0) return;
           const side = id === 'outL' ? 'L' : 'R';
-          if (!this.tilted && (this.superKick || (this.charge >= 1 && this.kickSide === side))) this.kickback(side);
+          if (!this.tilted && (this.superKick || this.charge >= 1)) this.kickback(side);
           else this.emit('outlane');
           break;
         }
@@ -223,7 +225,13 @@
       const b = this.ball; b.held = true;
       if (!this.superKick) this.charge = 0;
       this.add(10000); this.emit('kickPrep');
-      this.hold = { t: 0.45, fn: () => { b.held = false; b.x = side === 'L' ? 20 : 280; b.y = 538; b.vx = side === 'L' ? 50 : -50; b.vy = -800; this.emit('kick'); } };
+      // まっすぐ上へ打ち返してサイドの通路を登らせる（斜めだとモグラやガイドに当たって戻ってくる）
+      this.hold = { t: 0.45, fn: () => { b.held = false; b.x = side === 'L' ? 20 : 280; b.y = 538; b.vx = 0; b.vy = -900; this.kickAt = this.time; this.emit('kick'); } };
+    }
+    addCharge(v) {
+      if (this.charge >= 1) return;
+      this.charge = Math.min(1, this.charge + v);
+      if (this.charge >= 1) { this.msg('キックバック じゅんびOK!'); this.emit('charged'); }
     }
     holeIn(id) {
       if (this.where === 'stage') return;
@@ -231,8 +239,10 @@
       if (id === 'catcher') {
         this.add(5000, 234, 196); this.evoHit('catcher');
         let t = 1.2;
-        if (this.mapArrow === 'R') this.mapGo();
+        const toMap = this.mapArrow === 'R';
+        if (toMap) this.mapGo();
         if (!this.mode && this.getArrows >= 2) { this.startCatch(false); t = 2.2; }
+        else if (!this.mode && !toMap) { this.getArrows++; this.msg('ホカク矢印 ' + this.getArrows + '/3  もう一度 入れろ!', 2); this.emit('arrow'); }
         this.hold = { t, fn: () => this.release('catcher') };
       } else if (id === 'evo') {
         this.evoArrows = 0; this.main.evo.on = false;
@@ -279,6 +289,7 @@
       const m = this.mode; m.panels++; this.add(10000); this.emit('panel');
       if (m.panels >= 6) {
         m.phase = 'hit'; this.main.creature.on = true; this.store.seen(m.id);
+        this.save = Math.max(this.save, 20);
         this.msg(SP.byId(m.id).name + ' が あらわれた!  3回 あてろ', 3); this.emit('appear', { id: m.id });
       }
     }
