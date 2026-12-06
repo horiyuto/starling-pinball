@@ -262,9 +262,11 @@
       if (g.save > 0 && (g.save > 3 || blink)) { star(c, 150, 604, 10, 4.2); c.fillStyle = P.lamp; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1; c.stroke(); }
       // 生き物（ホカクの的）
       if (T.creature.on && m) {
+        // モニターの前に飛び出して 的になる
         const cr = T.creature, bob = Math.sin(t * 4) * 2;
-        c.beginPath(); c.ellipse(cr.x, cr.y + 14, 12, 4, 0, 0, TAU); c.fillStyle = 'rgba(0,0,0,.3)'; c.fill();
-        SP.drawSprite(c, m.id, cr.x, cr.y + bob - 2, 1, cr.flash > 0);
+        c.globalAlpha = 0.35 + 0.25 * Math.sin(t * 6); circle(c, cr.x, cr.y, cr.r + 5); c.strokeStyle = P.lamp; c.lineWidth = 2; c.stroke(); c.globalAlpha = 1;
+        c.beginPath(); c.ellipse(cr.x, cr.y + 20, 16, 5, 0, 0, TAU); c.fillStyle = 'rgba(0,0,0,.35)'; c.fill();
+        SP.drawSprite(c, m.id, cr.x, cr.y + bob - 2, 1.35, cr.flash > 0);
       }
       // ゲートとプランジャー
       c.strokeStyle = P.wall2; c.lineWidth = 2; c.beginPath(); c.moveTo(292, 215); c.lineTo(314, 190); c.stroke();
@@ -321,8 +323,8 @@
         bar = (bd.evo ? 'シンカ! ' : 'ホカク! ') + SP.byId(bd.id).name;
       } else if (m && m.kind === 'catch') {
         this.scene(c, g.areaDef, t, 1);
-        SP.drawSprite(c, m.id, cx, cy, 1.7, m.phase === 'reveal');
         if (m.phase === 'reveal') {
+          SP.drawSprite(c, m.id, cx, cy, 1.7, true);
           const pw = S.w / 3, ph = (S.h - 11) / 2;
           for (let i = 0; i < 6; i++) {
             if (REVEAL.indexOf(i) < m.panels) continue;

@@ -1,7 +1,7 @@
 (function (SP) {
   'use strict';
   const SUB = 1 / 480;
-  const BUMPS_PER_ARROW = 5, CATCH_SAVE = 15, APPEAR_SAVE = 20;
+  const BUMPS_PER_ARROW = 5, CATCH_SAVE = 10, APPEAR_SAVE = 10;
   const TARGETS = ['loopL', 'loopR', 'catcher', 'star', 'moleL', 'moleR', 'bumper'];
   const TNAME = { loopL: '左ループ', loopR: '右ループ', catcher: 'キャッチャー', star: 'ほしターゲット', moleL: '左モグラ', moleR: '右モグラ', bumper: 'バンパー' };
   SP.TNAME = TNAME;
@@ -88,9 +88,16 @@
     nudge() {
       const b = this.ball;
       if (!b || b.held || this.tilted) return;
-      b.vx += (this.rng() - 0.5) * 160; b.vy -= 120;
-      this.shake = 0.18; this.tilt += 1; this.emit('nudge');
-      if (this.tilt > 3.2 && this.where === 'main') {
+      // 台をゆらすと ボールを上へ押し戻す。アウトレーンからは中央へ、中央の穴からは近いフリッパー側へ
+      const main = this.where === 'main', low = b.y > 430;
+      const out = main && low && (b.x < 36 || b.x > 264), mid = low && !out && Math.abs(b.x - 150) < 45;
+      const dir = mid ? (Math.sign(b.x - 150) || (this.rng() < 0.5 ? -1 : 1)) : (Math.sign(150 - b.x) || 1);
+      if (out) { b.vx = dir * 160; b.vy = Math.min(b.vy, 0) - 560; this.kickAt = this.time; }
+      else if (low) { b.vx = b.vx * 0.5 + dir * 140; b.vy = Math.min(b.vy * 0.2, 0) - 320; }
+      else { b.vx += dir * 100; b.vy -= 200; }
+      this.shake = 0.22; this.tilt += out ? 1.4 : 1; this.emit('nudge');
+      if (main && !this.tilted && this.tilt > 2.2 && this.tilt <= 3.2) this.msg('ゆらしすぎ注意!', 1.2);
+      if (this.tilt > 3.2 && main) {
         this.tilted = true; this.save = 0;
         for (const f of this.main.w.flippers) f.dead = true;
         this.msg('TILT!', 6); this.emit('tilt');
@@ -308,7 +315,7 @@
     }
     creatureHit() {
       const m = this.mode; if (!m || m.kind !== 'catch' || m.phase !== 'hit') return;
-      m.hits++; this.add(50000, this.main.creature.x, 80); this.emit('creatureHit', { id: m.id, n: m.hits });
+      m.hits++; this.add(50000, this.main.creature.x, this.main.creature.y - 26); this.emit('creatureHit', { id: m.id, n: m.hits });
       if (m.hits < 3) return;
       this.main.creature.on = false; this.mode = null;
       this.caught.push(m.id); this.store.caught(m.id); this.st.catches++; this.total.catches++;

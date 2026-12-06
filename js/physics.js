@@ -170,7 +170,8 @@
     const catcher = w.hole(234, 215, 12, 'catcher');
     const slot = w.hole(151, 240, 9, 'slot'); slot.on = false;
     const evo = w.hole(22, 165, 11, 'evo', b => b.vy < 0); evo.on = false;
-    const creature = w.circle(151, 110, 16, { kick: 330, id: 'creature', on: false });
+    // ホカクの的はモニター（ビルボード）の前に出る
+    const creature = w.circle(150, 324, 18, { kick: 330, id: 'creature', on: false });
     const loopL = w.line(8, 36, 240, 'loopL', -1), loopR = w.line(262, 292, 240, 'loopR', -1);
     const spinner = w.line(262, 292, 290, 'spinner', 0);
     const low = lower(w);
