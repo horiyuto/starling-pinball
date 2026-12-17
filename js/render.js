@@ -35,6 +35,7 @@
       this.cv = cv; this.ctx = cv.getContext('2d');
       this.view = 'auto'; this.cam = 0; this.key = ''; this.layer = null; this.t = 0; this.snap = true;
       this.cssW = 320; this.cssH = 640; this.dpr = 1;
+      this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
     }
     resize(w, h) {
       this.cssW = Math.max(1, w); this.cssH = Math.max(1, h);
@@ -69,7 +70,7 @@
       const gr = c.createLinearGradient(0, 0, 0, H);
       gr.addColorStop(0, P.floor1); gr.addColorStop(0.55, P.floor2); gr.addColorStop(1, P.floor3);
       c.fillStyle = gr; c.fillRect(0, 0, W, H);
-      c.fillStyle = 'rgba(255,255,255,.05)';
+      c.fillStyle = 'rgba(255,255,255,.035)';
       for (let y = 0; y < H; y += 16) for (let x = (y / 16 % 2) * 8; x < W; x += 16) { c.beginPath(); c.moveTo(x, y - 3); c.lineTo(x + 3, y); c.lineTo(x, y + 3); c.lineTo(x - 3, y); c.fill(); }
       seed = stage ? 7 : g.tableId === 'yozora' ? 3 : 5;
       for (let i = 0; i < 110; i++) {
@@ -103,6 +104,20 @@
     }
     mainFloor(c, g, P) {
       const T = g.T;
+      // 島の稜線と水面
+      c.save();
+      for (const [base, offset, color] of [[430, 0, P.wall], [453, 48, P.floor1]]) {
+        c.globalAlpha = 0.18; c.fillStyle = color;
+        c.beginPath(); c.moveTo(8, 470);
+        for (let x = 8; x <= 292; x += 4) c.lineTo(x, base + 15 * Math.sin((x + offset) / 29) + 6 * Math.sin(x / 10));
+        c.lineTo(292, 470); c.fill();
+      }
+      c.fillStyle = P.glow;
+      for (let i = 0; i < 60; i++) {
+        c.globalAlpha = rnd() * 0.35;
+        c.fillRect(62 + rnd() * 165, 471 + rnd() * 55, 2 + rnd() * 17, 1);
+      }
+      c.restore();
       c.fillStyle = 'rgba(0,0,0,.22)';
       c.fillRect(8, 170, 28, 184); c.fillRect(262, 175, 30, 179); c.fillRect(292, 190, 22, 432);
       // バンパーの下の星座の輪
@@ -161,9 +176,9 @@
       }
       if (this.snap) { this.cam = target; this.snap = false; } else this.cam += (target - this.cam) * Math.min(1, dt * 8);
       let sx = 0, sy = 0;
-      if (g.shake > 0) { sx = (Math.random() - 0.5) * 5; sy = (Math.random() - 0.5) * 5; }
+      if (g.shake > 0 && !this.reduced.matches) { sx = (Math.random() - 0.5) * 5; sy = (Math.random() - 0.5) * 5; }
       c.setTransform(1, 0, 0, 1, 0, 0);
-      c.fillStyle = P.ink; c.fillRect(0, 0, this.cv.width, this.cv.height);
+      c.clearRect(0, 0, this.cv.width, this.cv.height);
       const tx = Math.round((this.ox + sx * this.scale) * this.dpr), ty = Math.round((-this.cam + sy) * this.k);
       c.drawImage(this.layer, tx, ty);
       c.setTransform(this.k, 0, 0, this.k, tx, ty);
@@ -181,7 +196,7 @@
       for (const f of [T.fl, T.fr]) {
         const [x1, y1] = f.tip();
         capsule(c, f.px, f.py, f.r0 + 0.6, x1, y1, f.r1 + 0.6);
-        c.fillStyle = f.dead ? '#8a8a96' : P.wall; c.fill(); c.lineWidth = 1.6; c.strokeStyle = P.ink; c.stroke();
+        c.fillStyle = f.dead ? '#8a8a96' : f.pressed ? '#fff' : P.wall; c.fill(); c.lineWidth = 1.6; c.strokeStyle = P.ink; c.stroke();
         c.lineWidth = 2.2; c.strokeStyle = f.dead ? '#666' : P.accent; c.lineCap = 'round';
         c.beginPath(); c.moveTo(f.px + (x1 - f.px) * 0.15, f.py + (y1 - f.py) * 0.15); c.lineTo(f.px + (x1 - f.px) * 0.72, f.py + (y1 - f.py) * 0.72); c.stroke();
         circle(c, f.px, f.py, 2.4); c.fillStyle = P.ink; c.fill();
@@ -200,14 +215,42 @@
         c.lineWidth = 1; c.strokeStyle = on ? '#fff' : 'rgba(255,255,255,.25)'; c.stroke();
       });
       // バンパー
+      c.save();
+      if (g.shower && !g.tilted && !this.reduced.matches) {
+        c.strokeStyle = P.glow; c.lineWidth = 1.5;
+        for (let i = 0; i < 9; i++) {
+          const phase = (t * 0.68 + i / 9) % 1;
+          const x = 60 + (i * 71 % 212) - phase * 46, y = 52 + phase * 204;
+          c.globalAlpha = Math.sin(phase * Math.PI) * 0.65;
+          c.beginPath(); c.moveTo(x + 4, y - 18); c.lineTo(x, y); c.stroke();
+          star(c, x, y, 3, 1); c.fillStyle = '#fff'; c.fill();
+        }
+        c.globalAlpha = 1;
+      }
+      const lit = T.bumpers.filter(bp => g.stars.has(bp.data));
+      if (lit.length > 1) {
+        c.beginPath(); for (const bp of lit) c.lineTo(bp.x, bp.y);
+        c.closePath(); c.strokeStyle = P.glow; c.lineWidth = 2; c.stroke();
+      }
       for (const bp of T.bumpers) {
         const fl = bp.flash > 0, r = bp.r + (fl ? 1.5 : 0);
+        const on = g.stars.has(bp.data);
+        const glow = c.createRadialGradient(bp.x, bp.y, r, bp.x, bp.y, 31);
+        glow.addColorStop(0, (on ? P.glow : P.accent) + (on ? 'df' : '66'));
+        glow.addColorStop(1, 'transparent');
+        c.fillStyle = glow; c.fillRect(bp.x - 31, bp.y - 31, 62, 62);
+        if (on || fl) {
+          circle(c, bp.x, bp.y, 19 + (fl && !this.reduced.matches ? (0.16 - bp.flash) * 64 : 0));
+          c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke();
+        }
         circle(c, bp.x + 1.5, bp.y + 2.5, r); c.fillStyle = 'rgba(0,0,0,.3)'; c.fill();
         circle(c, bp.x, bp.y, r + 1.5); c.fillStyle = P.ink; c.fill();
         circle(c, bp.x, bp.y, r); c.fillStyle = fl ? '#ffffff' : P.accent; c.fill();
         circle(c, bp.x, bp.y, r * 0.66); c.fillStyle = fl ? P.glow : P.lamp; c.fill();
-        star(c, bp.x, bp.y, r * 0.45, r * 0.2, -Math.PI / 2 + (fl ? 0.3 : 0)); c.fillStyle = fl ? P.accent : P.ink; c.fill();
+        star(c, bp.x, bp.y, r * 0.52, r * 0.24, -Math.PI / 2 + (fl ? 0.3 : 0)); c.fillStyle = on ? '#fff' : P.ink; c.fill();
+        c.strokeStyle = P.ink; c.lineWidth = 1; c.stroke();
       }
+      c.restore();
       // ほしターゲット
       { const s = T.star, fl = s.flash > 0;
         star(c, s.x, s.y, 12, 5.5); c.fillStyle = P.ink; c.fill();
@@ -408,6 +451,12 @@
       const T = g.main, R = SP.RANKS[g.rank];
       const inHole = b.held && g.where === 'main' && [T.catcher, T.slot, T.evo].some(h => Math.abs(h.x - b.x) < 1 && Math.abs(h.y - b.y) < 1);
       const r = inHole ? 5.5 : 8;
+      if (!b.held && !this.reduced.matches && Math.hypot(b.vx, b.vy) > 240) {
+        const streak = c.createLinearGradient(b.x, b.y, b.x - b.vx * 0.044, b.y - b.vy * 0.044);
+        streak.addColorStop(0, '#ffffffcf'); streak.addColorStop(1, 'transparent');
+        c.strokeStyle = streak; c.lineWidth = 9; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(b.x, b.y); c.lineTo(b.x - b.vx * 0.044, b.y - b.vy * 0.044); c.stroke();
+      }
       if (!inHole) { c.beginPath(); c.ellipse(b.x + 2.5, b.y + 3.5, r, r * 0.85, 0, 0, TAU); c.fillStyle = 'rgba(0,0,0,.3)'; c.fill(); }
       const gr = c.createRadialGradient(b.x - 3, b.y - 3, 0.5, b.x, b.y, r);
       gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.4, R.c1); gr.addColorStop(1, mix(R.c1, '#4a4a66', 0.5));

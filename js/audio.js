@@ -134,6 +134,9 @@
       if (!this.ctx || this.ctx.state !== 'running') return;
       const t = this.ctx.currentTime + 0.005;
       switch (e) {
+        case 'constellation':
+          this.seq('triangle', d.count === 3 ? ['G5', 'C6', 'E6', 'G6', 'C7'] : [d.count === 1 ? 'C5' : 'E5'], 0.065, 0.19, t + 0.04, 0.2);
+          break;
         case 'flip': this.noise(t, 0.05, 0.18, 2400, 0.8); this.osc('p50', 160, 70, t, 0.05, 0.08); break;
         case 'bumper': { const f = [620, 740, 860][d.i ?? 0] || 700; this.osc('p25', f * 1.6, f, t, 0.09, 0.16); this.osc('triangle', f / 2, f / 4, t, 0.12, 0.25); break; }
         case 'sling': this.osc('p50', 260, 520, t, 0.06, 0.12); this.noise(t, 0.04, 0.12, 1500, 1); break;

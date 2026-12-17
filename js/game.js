@@ -12,7 +12,7 @@
       this.rng = o.rng || Math.random;
       this.store = o.store || { seen() {}, caught() {} };
       this.speed = o.speed || 1; this.kickAt = -99;
-      this.ls = []; this.fx = [];
+      this.ls = []; this.fx = []; this.stepTime = 0;
       this.tableId = tableId; this.tbl = SP.TABLES[tableId];
       this.main = SP.buildMain(); this.T = this.main; this.where = 'main'; this.wire(this.main);
       this.score = 0; this.ballNo = 1; this.maxBalls = 3; this.extra = 0; this.time = 0;
@@ -47,6 +47,7 @@
         getArrows: 1, bumpN: 0, evoArrows: 0, mapArrow: null, mapReady: false, slotLit: false, starHits: 0, save: 0, saveStarted: false,
         moles: { L: { n: 0, t: -99 }, R: { n: 0, t: -99 } }, st: { bumpers: 0, loops: 0, spins: 0, catches: 0, evos: 0, moves: 0 }, stuckT: 0 });
       this.mode = null; this.main.creature.on = false; this.charge = 1;
+      this.stars = new Set(); this.shower = 0;
       for (const f of this.main.w.flippers) f.dead = false;
       this.serve(false);
       this.msg('ボール' + this.ballNo + '  はっしゃ!', 3);
@@ -109,12 +110,13 @@
       if (this.state === 'over') return;
       this.time += dt;
       // speed<1 はボールの動き（物理）だけをゆっくりにする。タイマー類は実時間のまま
-      const n = Math.max(1, Math.round(dt * this.speed / SUB));
       if (this.state !== 'tally') {
-        for (let i = 0; i < n; i++) {
+        this.stepTime += dt * this.speed;
+        while (this.stepTime >= SUB) {
+          this.stepTime -= SUB;
           this.T.w.step(SUB);
           const b = this.ball;
-          if (b && !b.held && b.y > 660) { this.drain(); break; }
+          if (b && !b.held && b.y > 660) { this.stepTime = 0; this.drain(); break; }
         }
       }
       if (this.message && (this.message.t -= dt) <= 0) this.message = null;
@@ -136,6 +138,10 @@
       if (this.state !== 'play' || this.hold) return;
       const b = this.ball;
       if (this.save > 0) this.save -= dt;
+      if (this.shower > 0) {
+        this.shower = Math.max(0, this.shower - dt);
+        if (!this.shower) this.stars.clear();
+      }
       if (this.rank > 0 && (this.rankT -= dt) <= 0) { this.rank--; this.rankT = 60; this.msg('ランクダウン… ' + SP.RANKS[this.rank].name); this.emit('rankDown'); }
       const m = this.mode;
       if (m) {
@@ -160,7 +166,14 @@
       obj.flash = 0.16;
       switch (id) {
         case 'bumper':
-          this.st.bumpers++; this.add(500, x, y - 18); this.emit('bumper', { i: obj.data }); this.addCharge(0.02);
+          this.st.bumpers++;
+          if (!this.tilted && !this.stars.has(obj.data)) {
+            this.stars.add(obj.data);
+            if (this.stars.size === this.main.bumpers.length) this.shower = 15;
+            this.emit('constellation', { count: this.stars.size });
+          }
+          this.add(this.shower && !this.tilted ? 2500 : 500, x, y - 18);
+          this.emit('bumper', { i: obj.data }); this.addCharge(0.02);
           if (this.mode && this.mode.kind === 'catch' && this.mode.phase === 'reveal') this.revealPanel();
           else if (!this.mode && ++this.bumpN >= BUMPS_PER_ARROW) { this.bumpN = 0; this.addArrow(); }
           this.evoHit('bumper'); break;
