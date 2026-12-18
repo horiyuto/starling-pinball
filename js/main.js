@@ -56,7 +56,7 @@
     return game;
   }
   function start(tableId) {
-    audio.unlock(); audio.sfx('start');
+    audio.stop(); audio.unlock(); audio.sfx('start');
     data.table = tableId; persist();
     g = newGame(tableId, true);
     scene = 'play'; paused = false; releaseAll();
@@ -70,7 +70,7 @@
     for (const id of ['over', 'pause', 'tally']) show(id, false);
     buildTitle(); show('title');
     document.body.dataset.scene = 'title';
-    audio.resume(); dirty = true;
+    audio.stop(); audio.resume(); dirty = true;
   }
   function pause() {
     if (scene !== 'play' || paused) return;
@@ -121,7 +121,7 @@
     mainUp(true);
   }
   touchEl.addEventListener('pointerdown', e => {
-    e.preventDefault(); audio.unlock();
+    e.preventDefault();
     const r = touchEl.getBoundingClientRect();
     press(e.pointerId, e.clientX - r.left < r.width / 2 ? 0 : 1);
     try { touchEl.setPointerCapture(e.pointerId); } catch (x) { /* 古いブラウザ */ }
@@ -149,7 +149,7 @@
     } else if (g) g.button(false);
   }
   btnMain.addEventListener('pointerdown', e => {
-    e.preventDefault(); e.stopPropagation(); audio.unlock();
+    e.preventDefault(); e.stopPropagation();
     try { btnMain.setPointerCapture(e.pointerId); } catch (x) { /* 古いブラウザ */ }
     mainDown();
   });
@@ -160,7 +160,7 @@
   // ---- 入力：キーボード ----
   const LEFT = ['ArrowLeft', 'KeyZ', 'KeyA'], RIGHT = ['ArrowRight', 'Slash', 'KeyM', 'KeyL'], MAIN = ['Space', 'ArrowDown', 'Enter'], NUDGE = ['ArrowUp', 'ShiftLeft', 'ShiftRight'];
   addEventListener('keydown', e => {
-    audio.unlock();
+    if (!paused && !document.hidden) audio.unlock();
     const k = e.code, m = modal();
     if (m) { if (k === 'Escape') { e.preventDefault(); show(m, false); } return; }
     if (scene !== 'play') return;
@@ -186,7 +186,9 @@
   document.addEventListener('gesturestart', e => e.preventDefault());
   document.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('dblclick', e => e.preventDefault());
-  document.addEventListener('pointerdown', () => audio.unlock(), { capture: true });
+  document.addEventListener('pointerdown', () => {
+    if (!paused && !document.hidden) audio.unlock();
+  }, { capture: true });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (scene === 'play') pause(); audio.suspend(); }
@@ -217,7 +219,8 @@
     const main = g.where === 'main' && !g.tilted;
     set(hud.save, 'save', main && g.save > 0 ? 'セーブ ' + Math.ceil(g.save) + '秒' : '');
     set(hud.kick, 'kick', main ? 'キック ' + (g.superKick ? '∞' : g.charge >= 1 ? 'OK' : Math.floor(g.charge * 100) + '%') : '');
-    const mission = !main ? '' : g.shower ? '流星タイム ×5  ' + Math.ceil(g.shower) + '秒'
+    const progress = g.showerHits >= 5 ? '達成 +5万' : '星 ' + g.showerHits + '/5';
+    const mission = !main ? '' : g.shower ? '流星 ×5  ' + progress + '  ' + Math.ceil(g.shower) + '秒'
       : '星をそろえよう  ' + '★'.repeat(g.stars.size) + '☆'.repeat(3 - g.stars.size);
     set(hud.mission, 'mission', g.tilted ? 'TILT' : g.where === 'stage' ? 'ボーナスステージ' : mission);
     hud.mission.classList.toggle('lit', main && g.shower > 0);
@@ -382,6 +385,7 @@
       if (!paused || dirty) { ren.draw(g, paused ? 0 : dt); dirty = false; }
     }
     updateHud();
+    audio.meteor = scene === 'play' && g.state === 'play' && g.where === 'main' && !g.tilted && g.shower > 0;
     audio.music(bgmFor());
     requestAnimationFrame(frame);
   }

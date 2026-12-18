@@ -47,7 +47,7 @@
         getArrows: 1, bumpN: 0, evoArrows: 0, mapArrow: null, mapReady: false, slotLit: false, starHits: 0, save: 0, saveStarted: false,
         moles: { L: { n: 0, t: -99 }, R: { n: 0, t: -99 } }, st: { bumpers: 0, loops: 0, spins: 0, catches: 0, evos: 0, moves: 0 }, stuckT: 0 });
       this.mode = null; this.main.creature.on = false; this.charge = 1;
-      this.stars = new Set(); this.shower = 0;
+      this.stars = new Set(); this.shower = 0; this.showerHits = 0;
       for (const f of this.main.w.flippers) f.dead = false;
       this.serve(false);
       this.msg('ボール' + this.ballNo + '  はっしゃ!', 3);
@@ -140,7 +140,7 @@
       if (this.save > 0) this.save -= dt;
       if (this.shower > 0) {
         this.shower = Math.max(0, this.shower - dt);
-        if (!this.shower) this.stars.clear();
+        if (!this.shower) { this.stars.clear(); this.showerHits = 0; }
       }
       if (this.rank > 0 && (this.rankT -= dt) <= 0) { this.rank--; this.rankT = 60; this.msg('ランクダウン… ' + SP.RANKS[this.rank].name); this.emit('rankDown'); }
       const m = this.mode;
@@ -167,13 +167,19 @@
       switch (id) {
         case 'bumper':
           this.st.bumpers++;
-          if (!this.tilted && !this.stars.has(obj.data)) {
+          if (this.shower && !this.tilted) {
+            this.showerHits++;
+            if (this.showerHits === 5) {
+              this.add(50000, 151, 121, true);
+              this.fx.push({ k: 'meteor', x, y, t: 0.8 });
+            }
+          } else if (!this.tilted && !this.stars.has(obj.data)) {
             this.stars.add(obj.data);
             if (this.stars.size === this.main.bumpers.length) this.shower = 15;
             this.emit('constellation', { count: this.stars.size });
           }
           this.add(this.shower && !this.tilted ? 2500 : 500, x, y - 18);
-          this.emit('bumper', { i: obj.data }); this.addCharge(0.02);
+          this.emit('bumper', { i: obj.data, hits: this.tilted ? 0 : this.showerHits }); this.addCharge(0.02);
           if (this.mode && this.mode.kind === 'catch' && this.mode.phase === 'reveal') this.revealPanel();
           else if (!this.mode && ++this.bumpN >= BUMPS_PER_ARROW) { this.bumpN = 0; this.addArrow(); }
           this.evoHit('bumper'); break;

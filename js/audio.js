@@ -73,6 +73,7 @@
       this.ctx = null; this.sfxOn = true; this.bgmOn = true;
       this.want = null; this.cur = null; this.jingle = null; this.parsed = {};
       this.last = {}; this.chargeOsc = null;
+      this.sources = new Set(); this.meteor = false;
     }
     get ready() { return !!this.ctx; }
     unlock() {
@@ -101,12 +102,25 @@
     }
     suspend() { if (this.ctx && this.ctx.state === 'running') this.ctx.suspend(); }
     resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
-    setSfx(on) { this.sfxOn = on; if (this.ctx) this.sfxBus.gain.setTargetAtTime(on ? 0.8 : 0, this.ctx.currentTime, 0.02); }
+    setSfx(on) {
+      this.sfxOn = on;
+      if (!this.ctx) return;
+      this.sfxBus.gain.setTargetAtTime(on ? 0.8 : 0, this.ctx.currentTime, 0.02);
+      if (!on) {
+        this.chargeStop();
+        if (this.jingle) { this.jingle = null; this.start(this.want); }
+      }
+    }
     setBgm(on) { this.bgmOn = on; if (this.ctx) this.bgmBus.gain.setTargetAtTime(on ? 0.42 : 0, this.ctx.currentTime, 0.02); }
 
     // ---- 発音の部品 ----
+    track(source) {
+      this.sources.add(source);
+      source.onended = () => this.sources.delete(source);
+    }
     osc(wave, f0, f1, t0, dur, vol, bus, curve) {
       const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+      this.track(o);
       if (this.waves[wave]) o.setPeriodicWave(this.waves[wave]); else o.type = wave;
       o.frequency.setValueAtTime(f0, t0);
       if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
@@ -118,6 +132,7 @@
     }
     noise(t0, dur, vol, freq, q, bus, type) {
       const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      this.track(s);
       s.buffer = this.noiseBuf; s.loop = true;
       f.type = type || 'bandpass'; f.frequency.value = freq; f.Q.value = q || 1;
       g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
@@ -131,14 +146,21 @@
 
     // ---- イベント → 効果音 ----
     sfx(e, d = {}, g) {
-      if (!this.ctx || this.ctx.state !== 'running') return;
+      if (!this.sfxOn || !this.ctx || this.ctx.state !== 'running') return;
       const t = this.ctx.currentTime + 0.005;
       switch (e) {
         case 'constellation':
           this.seq('triangle', d.count === 3 ? ['G5', 'C6', 'E6', 'G6', 'C7'] : [d.count === 1 ? 'C5' : 'E5'], 0.065, 0.19, t + 0.04, 0.2);
           break;
         case 'flip': this.noise(t, 0.05, 0.18, 2400, 0.8); this.osc('p50', 160, 70, t, 0.05, 0.08); break;
-        case 'bumper': { const f = [620, 740, 860][d.i ?? 0] || 700; this.osc('p25', f * 1.6, f, t, 0.09, 0.16); this.osc('triangle', f / 2, f / 4, t, 0.12, 0.25); break; }
+        case 'bumper': {
+          const f = [620, 740, 860][d.i ?? 0] || 700;
+          this.osc('triangle', f / 2, f / 4, t, 0.12, 0.25);
+          if (d.hits === 5) this.seq('triangle', ['C6', 'E6', 'G6', 'D7', 'C7'], 0.075, 0.22, t, 0.15);
+          else if (d.hits) this.osc('sine', hz([72, 76, 79, 83, 84][Math.min(4, d.hits - 1)]), 0, t, 0.32, 0.32);
+          else this.osc('p25', f * 1.6, f, t, 0.09, 0.16);
+          break;
+        }
         case 'sling': this.osc('p50', 260, 520, t, 0.06, 0.12); this.noise(t, 0.04, 0.12, 1500, 1); break;
         case 'wall': if (this.gate('wall', 0.06)) this.noise(t, 0.035, Math.min(0.22, d.v / 4000), d.kind === 'flipper' ? 900 : 500, 1.2); break;
         case 'star': this.seq('p125', ['C6', 'E6', 'G6', 'C7'], 0.035, 0.12, t); break;
@@ -217,7 +239,12 @@
       const p = this.parsed[name] || (this.parsed[name] = parse(SONGS[name]));
       this.cur = { name, song: SONGS[name], p, step: 0, t: this.ctx.currentTime + 0.06 };
     }
-    stop() { this.want = null; this.cur = null; this.jingle = null; }
+    stop() {
+      this.want = null; this.cur = null; this.jingle = null; this.meteor = false;
+      this.chargeStop();
+      for (const source of this.sources) source.stop();
+      this.sources.clear();
+    }
     jingleOnce(name) {
       if (!this.ctx) return;
       const p = this.parsed[name] || (this.parsed[name] = parse(SONGS[name]));
@@ -240,7 +267,10 @@
         if (s.step >= s.p.steps) { if (s.song.once) return true; s.step = 0; }
         const i = s.step, t = s.t;
         for (const e of s.p.lead.get(i) || []) this.osc(s.song.wave, hz(e.n), 0, t, e.len * dt * 0.92, 0.11, bus, 'hold');
-        for (const e of s.p.bass.get(i) || []) this.osc('triangle', hz(e.n), 0, t, e.len * dt * 0.85, 0.3, bus, 'hold');
+        for (const e of s.p.bass.get(i) || []) {
+          this.osc('triangle', hz(e.n), 0, t, e.len * dt * 0.85, 0.3, bus, 'hold');
+          if (this.meteor && bus === this.bgmBus) this.osc('sine', hz(e.n + 24), 0, t + dt / 2, dt, 0.12, bus);
+        }
         for (const e of s.p.arp.get(i) || []) this.osc('p50', hz(e.n), 0, t, dt * 0.5, 0.035, bus);
         for (const e of s.p.drums.get(i) || []) {
           if (e.d === 'k') { this.osc('triangle', 160, 45, t, 0.1, 0.45, bus); }

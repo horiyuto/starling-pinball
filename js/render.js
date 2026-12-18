@@ -468,6 +468,14 @@
     }
     drawFx(c, g, P) {
       for (const f of g.fx) {
+        if (f.k === 'meteor' && !this.reduced.matches && g.where === 'main') {
+          const p = 1 - f.t / 0.8;
+          c.globalAlpha = 1 - p; c.fillStyle = P.glow;
+          for (let i = 0; i < 12; i++) {
+            const a = TAU * i / 12, r = 20 + p * (i % 2 ? 50 : 80);
+            star(c, f.x + r * Math.cos(a), f.y + r * Math.sin(a), 5, 2, a + p * 3); c.fill();
+          }
+        }
         if (f.k !== 'pts') continue;
         c.globalAlpha = Math.min(1, f.t / 0.4);
         text(c, f.v.toLocaleString('ja-JP'), f.x, f.y - (0.9 - f.t) * 26, f.v >= 100000 ? 10 : 8, f.v >= 100000 ? P.lamp : '#ffffff', { outline: P.ink });
