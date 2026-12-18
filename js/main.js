@@ -56,7 +56,7 @@
     return game;
   }
   function start(tableId) {
-    audio.unlock(); audio.sfx('start');
+    audio.stop(); audio.unlock(); audio.sfx('start');
     data.table = tableId; persist();
     g = newGame(tableId, true);
     scene = 'play'; paused = false; releaseAll();
@@ -70,7 +70,7 @@
     for (const id of ['over', 'pause', 'tally']) show(id, false);
     buildTitle(); show('title');
     document.body.dataset.scene = 'title';
-    audio.resume(); dirty = true;
+    audio.stop(); audio.resume(); dirty = true;
   }
   function pause() {
     if (scene !== 'play' || paused) return;
@@ -102,7 +102,7 @@
   }
 
   // ---- 入力：タッチ ----
-  const touchEl = $('#touch'), btnMain = $('#btnMain'), hints = [$('#touch .l'), $('#touch .r')];
+  const touchEl = $('#touch'), btnMain = $('#btnMain'), hints = $$('#touch .hint');
   const held = new Map(); // pointerId / キー → 0:左 1:右
   const sideHeld = s => { for (const v of held.values()) if (v === s) return true; return false; };
   function press(id, side) {
@@ -118,13 +118,21 @@
   function releaseAll() {
     held.clear(); hints.forEach(h => h.classList.remove('on'));
     if (g) { g.flip(0, false); g.flip(1, false); }
-    mainUp();
+    mainUp(true);
   }
   touchEl.addEventListener('pointerdown', e => {
-    e.preventDefault(); audio.unlock();
+    e.preventDefault();
     const r = touchEl.getBoundingClientRect();
     press(e.pointerId, e.clientX - r.left < r.width / 2 ? 0 : 1);
     try { touchEl.setPointerCapture(e.pointerId); } catch (x) { /* 古いブラウザ */ }
+  });
+  touchEl.addEventListener('pointermove', e => {
+    const side = held.get(e.pointerId);
+    if (side === undefined || e.pointerType !== 'touch') return;
+    const r = touchEl.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2;
+    if ((side === 0 && dx > 16) || (side === 1 && dx < -16)) {
+      lift(e.pointerId); press(e.pointerId, 1 - side);
+    }
   });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) touchEl.addEventListener(t, e => lift(e.pointerId));
 
@@ -133,23 +141,26 @@
     if (!g || scene !== 'play' || paused || btnHeld) return;
     btnHeld = true; btnMain.classList.add('down'); g.button(true);
   }
-  function mainUp() {
+  function mainUp(cancel = false) {
     if (!btnHeld) return;
     btnHeld = false; btnMain.classList.remove('down');
-    if (g) g.button(false);
+    if (cancel && g && g.charging) {
+      g.charging = false; g.plunge = 0; audio.chargeStop();
+    } else if (g) g.button(false);
   }
   btnMain.addEventListener('pointerdown', e => {
-    e.preventDefault(); e.stopPropagation(); audio.unlock();
+    e.preventDefault(); e.stopPropagation();
     try { btnMain.setPointerCapture(e.pointerId); } catch (x) { /* 古いブラウザ */ }
     mainDown();
   });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) btnMain.addEventListener(t, mainUp);
+  btnMain.addEventListener('pointerup', () => mainUp());
+  for (const t of ['pointercancel', 'lostpointercapture']) btnMain.addEventListener(t, () => mainUp(true));
   ov.tally.addEventListener('pointerdown', e => { e.preventDefault(); if (g && g.state === 'tally' && !paused) g.skipTally(); });
 
   // ---- 入力：キーボード ----
   const LEFT = ['ArrowLeft', 'KeyZ', 'KeyA'], RIGHT = ['ArrowRight', 'Slash', 'KeyM', 'KeyL'], MAIN = ['Space', 'ArrowDown', 'Enter'], NUDGE = ['ArrowUp', 'ShiftLeft', 'ShiftRight'];
   addEventListener('keydown', e => {
-    audio.unlock();
+    if (!paused && !document.hidden) audio.unlock();
     const k = e.code, m = modal();
     if (m) { if (k === 'Escape') { e.preventDefault(); show(m, false); } return; }
     if (scene !== 'play') return;
@@ -175,7 +186,9 @@
   document.addEventListener('gesturestart', e => e.preventDefault());
   document.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('dblclick', e => e.preventDefault());
-  document.addEventListener('pointerdown', () => audio.unlock(), { capture: true });
+  document.addEventListener('pointerdown', () => {
+    if (!paused && !document.hidden) audio.unlock();
+  }, { capture: true });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (scene === 'play') pause(); audio.suspend(); }
@@ -184,7 +197,8 @@
   addEventListener('blur', () => { if (scene === 'play') pause(); });
 
   // ---- HUD ----
-  const hud = { score: $('#score'), balls: $('#balls'), rank: $('#rank'), sub: $('#sub'), msg: $('#msg'), label: $('#btnMain span') };
+  const hud = { score: $('#score'), balls: $('#balls'), rank: $('#rank'), sub: $('#sub'), msg: $('#msg'), label: $('#btnMain span'),
+    save: $('#save'), mission: $('#mission'), kick: $('#kick') };
   const shown = {};
   const set = (el, k, v, html) => { if (shown[k] !== v) { shown[k] = v; if (html) el.innerHTML = v; else el.textContent = v; } };
   let lastMsg = null, tallyKey = '';
@@ -202,6 +216,14 @@
     else sub = g.areaDef.name;
     if (g.bonusMul > 1) sub += '  ボーナス×' + g.bonusMul;
     set(hud.sub, 'sub', sub);
+    const main = g.where === 'main' && !g.tilted;
+    set(hud.save, 'save', main && g.save > 0 ? 'セーブ ' + Math.ceil(g.save) + '秒' : '');
+    set(hud.kick, 'kick', main ? 'キック ' + (g.superKick ? '∞' : g.charge >= 1 ? 'OK' : Math.floor(g.charge * 100) + '%') : '');
+    const progress = g.showerHits >= 5 ? '達成 +5万' : '星 ' + g.showerHits + '/5';
+    const mission = !main ? '' : g.shower ? '流星 ×5  ' + progress + '  ' + Math.ceil(g.shower) + '秒'
+      : '星をそろえよう  ' + '★'.repeat(g.stars.size) + '☆'.repeat(3 - g.stars.size);
+    set(hud.mission, 'mission', g.tilted ? 'TILT' : g.where === 'stage' ? 'ボーナスステージ' : mission);
+    hud.mission.classList.toggle('lit', main && g.shower > 0);
     // メッセージ
     const text = g.state === 'evoSelect' ? '左右でえらんで 中央ボタンで けってい' : g.message ? g.message.text : '';
     if (text !== lastMsg) {
@@ -216,7 +238,6 @@
     btnMain.classList.toggle('hot', (st === 'ready' && !g.autoLaunch) || st === 'evoSelect');
     btnMain.classList.toggle('off', st === 'over');
     btnMain.style.setProperty('--p', st === 'ready' ? g.plunge.toFixed(3) : '0');
-    touchEl.classList.toggle('show', st === 'ready' && g.ballNo === 1 && g.score === 0);
     // 集計
     const y = g.tally, open = st === 'tally' && !!y;
     if (open !== isOpen('tally')) show('tally', open);
@@ -364,6 +385,7 @@
       if (!paused || dirty) { ren.draw(g, paused ? 0 : dt); dirty = false; }
     }
     updateHud();
+    audio.meteor = scene === 'play' && g.state === 'play' && g.where === 'main' && !g.tilted && g.shower > 0;
     audio.music(bgmFor());
     requestAnimationFrame(frame);
   }

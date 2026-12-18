@@ -9,6 +9,7 @@ An original pinball game you can play in your phone browser. Bounce the ball to 
 - **No screen switching**: the whole tall table scrolls smoothly as it follows the ball. "Whole view" or "Zoom" is also available.
 - **Two tables**: あかつき台 and よぞら台. Each area has different creatures that appear (41 in total).
 - **Modes**: catch, evolve, area move, slot, and bonus stages (2 kinds plus a boss).
+- **Meteor shower**: light all three different star bumpers for 15 seconds of 5× bumper points. Hit any star bumper five more times during the shower for a one-time 50,000-point bonus. A beat-synced backing part and rising chimes follow your progress. The constellation resets when time runs out or you lose a ball.
 - **Sound effects and BGM**: generated in real time with the Web Audio API. All music is original.
 - **Saving**: high scores and the dex are saved in the browser (localStorage).
 - No dependencies and no external network access. Just static HTML, CSS, and JavaScript.

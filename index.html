@@ -22,13 +22,16 @@
         <button id="btnPause" class="icon" aria-label="一時停止">Ⅱ</button>
       </div>
     </header>
-    <main id="playfield">
-      <canvas id="cv" aria-label="ピンボールの台"></canvas>
-      <div id="msg" aria-live="polite"></div>
-      <div id="touch" aria-hidden="true">
-        <div class="hint l">ひだり</div><div class="hint r">みぎ</div>
+    <div id="status"><span id="save"></span><strong id="mission"></strong><span id="kick"></span></div>
+    <main id="deck">
+      <div id="playfield">
+        <canvas id="cv" aria-label="ピンボールの台"></canvas>
+        <div id="msg" aria-live="polite"></div>
       </div>
-      <button id="btnMain" aria-label="中央ボタン"><span>はっしゃ</span><i id="power"></i></button>
+      <div id="touch" aria-hidden="true">
+        <div class="hint">◀ ひだり</div><div class="hint">みぎ ▶</div>
+      </div>
+      <button id="btnMain"><span>はっしゃ</span><i id="power"></i></button>
     </main>
 
     <section id="title" class="ov show">
@@ -104,6 +107,7 @@
         </ul>
         <h3>そのほか</h3>
         <ul>
+          <li><b>流星タイム</b>：上の星形バンパーを3つとも光らせると、15秒間バンパーの得点が5倍！ その間にさらに5回当てると、一度だけ5万点プラス。同じ星でもOK。終わったらまた集められるよ。</li>
           <li><b>スロット</b>：星のターゲットに2回当てる／ホカク・シンカ成功で まんなかの穴が光る。</li>
           <li><b>ボーナスステージ</b>：ホカクやシンカを3回すると スロットから行ける。</li>
           <li><b>ランク</b>：上の3つのレーンを全部光らせると ボールがランクアップして とくてんアップ。フリッパーで光を左右に動かせる。</li>
