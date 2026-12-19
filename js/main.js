@@ -190,10 +190,14 @@
     if (!paused && !document.hidden) audio.unlock();
   }, { capture: true });
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (scene === 'play') pause(); audio.suspend(); }
-    else if (!paused) audio.resume();
-  });
+  function hidePage() {
+    if (scene === 'play' && !paused) pause();
+    else audio.suspend();
+  }
+  function showPage() { if (!paused && !document.hidden) audio.resume(); }
+  document.addEventListener('visibilitychange', () => document.hidden ? hidePage() : showPage());
+  addEventListener('pagehide', hidePage);
+  addEventListener('pageshow', showPage);
   addEventListener('blur', () => { if (scene === 'play') pause(); });
 
   // ---- HUD ----

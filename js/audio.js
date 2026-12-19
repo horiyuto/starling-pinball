@@ -1,6 +1,13 @@
 (function (SP) {
   'use strict';
-  // すべてWeb Audioで合成する（音声ファイルなし）。携帯ゲーム機風の矩形波・三角波・ノイズ。
+  // 通常プレイは台別のステレオ音源。場面曲・ジングル・効果音はWeb Audioで合成する。
+  const RECORDS = {
+    akatsuki: { bpm: 120, roots: 'F G E A D G C C F E A A D E F G A E F C D E F G F G E A D G C C F E D C Bb F D G F G E A D E F G'.split(' ') },
+    yozora: { bpm: 112.5, roots: 'A D F E D G C E A G F E D E F E F G E A F C D E A D F E D G C E D E F C B E A E A G F E D E F E'.split(' ') }
+  };
+  // エンコーダーの端を避け、前周の残響が入った先頭拍の60ms前から48小節をループ。
+  const LOOP_IN = 0.1, PICKUP = 0.06;
+  const loopEnd = ({ roots, bpm }) => LOOP_IN + roots.length * 240 / bpm;
   const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const midi = s => { const m = /^([A-G])([#b]?)(-?\d)$/.exec(s); return 12 * (+m[3] + 1) + NOTE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0); };
   const hz = n => 440 * Math.pow(2, (n - 69) / 12);
@@ -72,6 +79,7 @@
     constructor() {
       this.ctx = null; this.sfxOn = true; this.bgmOn = true;
       this.want = null; this.cur = null; this.jingle = null; this.parsed = {};
+      this.record = null;
       this.last = {}; this.chargeOsc = null;
       this.sources = new Set(); this.meteor = false;
     }
@@ -98,10 +106,12 @@
         this.timer = setInterval(() => this.tick(), 25);
         if (this.want) this.start(this.want);
       }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      this.resume();
     }
-    suspend() { if (this.ctx && this.ctx.state === 'running') this.ctx.suspend(); }
-    resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+    suspend() { if (this.ctx && this.ctx.state !== 'closed') this.ctx.suspend(); }
+    resume() {
+      if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) this.ctx.resume();
+    }
     setSfx(on) {
       this.sfxOn = on;
       if (!this.ctx) return;
@@ -111,7 +121,15 @@
         if (this.jingle) { this.jingle = null; this.start(this.want); }
       }
     }
-    setBgm(on) { this.bgmOn = on; if (this.ctx) this.bgmBus.gain.setTargetAtTime(on ? 0.42 : 0, this.ctx.currentTime, 0.02); }
+    setBgm(on) {
+      this.bgmOn = on;
+      if (!this.ctx) return;
+      const gain = this.bgmBus.gain, t = this.ctx.currentTime, level = on ? 0.42 : 0;
+      gain.cancelScheduledValues(t);
+      if (this.ctx.state === 'running') gain.setTargetAtTime(level, t, 0.02);
+      else gain.setValueAtTime(level, t);
+      if (on && !this.cur && !this.jingle && RECORDS[this.want]) this.start(this.want);
+    }
 
     // ---- 発音の部品 ----
     track(source) {
@@ -235,11 +253,74 @@
       this.start(name);
     }
     start(name) {
-      if (!name) { this.cur = null; return; }
+      this.leaveRecord();
+      this.cur = null;
+      if (!name) return;
+      if (RECORDS[name] && /^https?:$/.test(globalThis.location?.protocol)) {
+        if (!this.bgmOn) return;
+        if (this.record?.name !== name) {
+          this.record = { name, offset: 0, ready: this.loadRecord(name) };
+        }
+        const slot = this.cur = { name, record: this.record };
+        slot.record.ready.then(buffer => {
+          if (this.cur !== slot) return; // 読み込み中に別の場面へ移った
+          if (buffer) this.playRecord(slot, buffer);
+          else { this.record.failed = true; this.sequence(name); }
+        });
+        return;
+      }
+      this.sequence(name);
+    }
+    sequence(name) {
       const p = this.parsed[name] || (this.parsed[name] = parse(SONGS[name]));
       this.cur = { name, song: SONGS[name], p, step: 0, t: this.ctx.currentTime + 0.06 };
     }
+    async loadRecord(name) {
+      try {
+        const response = await fetch(`audio/${name}.mp3`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer());
+        if (buffer.duration < loopEnd(RECORDS[name])) throw new Error('Incomplete audio');
+        return buffer;
+      } catch (error) {
+        console.warn(`BGM ${name}: switching to synthesized music`, error);
+        return null;
+      }
+    }
+    playRecord(slot, buffer) {
+      const c = this.ctx, t = c.currentTime + 0.02;
+      const source = slot.source = c.createBufferSource(), gain = slot.gain = c.createGain();
+      this.track(source);
+      source.buffer = buffer; source.loop = true;
+      source.loopStart = LOOP_IN; source.loopEnd = loopEnd(RECORDS[slot.name]);
+      gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(1, t + 0.04);
+      source.connect(gain); gain.connect(this.bgmBus);
+      slot.origin = t - slot.record.offset;
+      source.start(t, LOOP_IN + slot.record.offset);
+    }
+    leaveRecord() {
+      const s = this.cur;
+      if (!s?.source) return;
+      const t = this.ctx.currentTime, gain = s.gain.gain;
+      s.record.offset = Math.max(0, t - s.origin) % (s.source.loopEnd - LOOP_IN);
+      gain.cancelScheduledValues(t);
+      gain.setTargetAtTime(0, t, 0.008);
+      s.source.stop(t + 0.04);
+    }
+    meteorPart(s, ahead) {
+      const { bpm, roots } = RECORDS[s.name], dt = 30 / bpm;
+      // 再生位置から毎回拍を求め、タイマーの遅延や場面復帰で伴奏がずれないようにする。
+      const step = Math.floor((ahead - s.origin - PICKUP) / dt);
+      const t = s.origin + PICKUP + step * dt;
+      if (step < 0 || step === s.lastStep || t < this.ctx.currentTime) return;
+      s.lastStep = step;
+      const root = roots[Math.floor(step / 8) % roots.length];
+      const n = midi(root + '4') + [0, 12, 0, root === 'B' ? 6 : 7][step % 4];
+      this.osc('sine', hz(n), 0, t, dt * 1.2, 0.12, this.bgmBus);
+    }
     stop() {
+      if (this.record?.failed) this.record = null;
+      if (this.record) this.record.offset = 0;
       this.want = null; this.cur = null; this.jingle = null; this.meteor = false;
       this.chargeStop();
       for (const source of this.sources) source.stop();
@@ -247,6 +328,7 @@
     }
     jingleOnce(name) {
       if (!this.ctx) return;
+      this.leaveRecord();
       const p = this.parsed[name] || (this.parsed[name] = parse(SONGS[name]));
       this.jingle = { name, song: SONGS[name], p, step: 0, t: this.ctx.currentTime + 0.03 };
       this.cur = null;
@@ -258,7 +340,9 @@
         if (this.play(this.jingle, ahead, this.sfxBus)) { this.jingle = null; if (this.want) this.start(this.want); }
         return;
       }
-      if (this.cur && this.play(this.cur, ahead, this.bgmBus)) this.cur = null;
+      if (this.cur?.record) {
+        if (this.cur.source && this.meteor && this.bgmOn) this.meteorPart(this.cur, ahead);
+      } else if (this.cur && this.play(this.cur, ahead, this.bgmBus)) this.cur = null;
     }
     play(s, ahead, bus) {
       const dt = 60 / s.song.bpm / 2;
